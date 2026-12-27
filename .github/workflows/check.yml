@@ -1,0 +1,55 @@
+name: check
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  NOCKLAYER_COMMIT: 93bfc7e6dfc12b07f74a87185cfdfdc6d49f5f98
+  DATA_URL: https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt
+  DATA_SHA256: 86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Get Nocklayer and the training text
+        run: |
+          git -c core.autocrlf=false clone --quiet https://github.com/dj-haley/nocklayer nocklayer
+          git -C nocklayer -c core.autocrlf=false checkout --quiet "$NOCKLAYER_COMMIT"
+          mkdir -p data
+          curl -fsSL "$DATA_URL" -o data/tiny_shakespeare.txt
+          python -c "import hashlib, os; assert hashlib.sha256(open('data/tiny_shakespeare.txt', 'rb').read()).hexdigest() == os.environ['DATA_SHA256'], 'training text changed'"
+          python -m pip install --quiet -r requirements.txt
+      - name: Show the machine
+        run: |
+          python -c "import platform, sys, numpy; print(platform.platform(), platform.machine(), sys.version, 'numpy', numpy.__version__)"
+          case "$RUNNER_OS" in
+            Linux) lscpu | grep -E 'Vendor ID|Model name' ;;
+            macOS) sysctl -n machdep.cpu.brand_string ;;
+            Windows) powershell -Command "(Get-CimInstance Win32_Processor).Name" ;;
+          esac
+      - name: Compare with the published fingerprints
+        run: python check.py nocklayer published.json --report-path report.json
+      - name: Control run with a changed learning rate
+        if: always()
+        run: python check.py nocklayer published.json --expect-different --lr 0.00301 --steps 50 --report-path report-control.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reports-${{ matrix.os }}
+          path: report*.json

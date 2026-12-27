@@ -1,0 +1,6 @@
+nocklayer/
+data/
+*.log
+report*.json
+__pycache__/
+.venv/
